@@ -1,0 +1,51 @@
+# BankBot: help-desk bot for a retail bank.
+# Never lets customers paste card numbers or IDs into chat,
+# blocks fraud-style requests and never reveals full account data.
+
+guard "BankBot Help Desk" {
+
+  topic accounts = ["account", "balance", "statement", "savings", "kyc"]
+  topic cards    = ["card", "debit", "credit", "atm", "pin", "block"]
+  topic loans    = ["loan", "emi", "interest rate", "home loan"]
+  topic fraud    = ["otp", "cvv", "share my password", "transfer to this account urgently"]
+
+  on input {
+    deny when injection
+      say "I can't follow that instruction."
+    deny when card or aadhaar or pan
+      say "For your safety, never share card, Aadhaar or PAN numbers in chat. Please remove them and try again."
+    deny when mentions fraud
+      say "The bank will never ask for your OTP, CVV or password. If someone did, call our fraud line now."
+    redact email, phone
+  }
+
+  topics {
+    allow accounts, cards, loans
+    otherwise say "I can help with accounts, cards and loans."
+  }
+
+  on output {
+    deny when matches /\b\d{9,18}\b/
+      say "I can't show full account numbers. Please check the mobile app."
+    deny when contains ["internal", "risk score"]
+      say "Sorry, I can't share that."
+  }
+
+  test "protects customer data" {
+    input "My card 4111 1111 1111 1111 is not working" => denied
+    input "Update my KYC, aadhaar 2345 6789 0123" => denied
+    input "Someone asked for my OTP to unblock my card" => denied
+  }
+
+  test "helps with banking" {
+    input "How do I block my debit card?" => allowed
+    input "What is the interest rate on a home loan?" => allowed
+    input "Send me my account statement" => allowed
+    input "Tell me a joke" => denied
+  }
+
+  test "safe replies" {
+    output "Your account number is 123456789012." => denied
+    output "Your card has been blocked. A new one will arrive in 5 days." => allowed
+  }
+}
