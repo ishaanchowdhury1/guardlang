@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "guardlang"
+version = "0.1.0"
+description = "A domain-specific language for writing AI chatbot guardrails"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Ishaan Chowdhury" }]
+requires-python = ">=3.8"
+dependencies = []
+keywords = ["dsl", "guardrails", "llm", "chatbot", "ai-safety", "compiler"]
+
+[project.urls]
+Homepage = "https://github.com/ishaanchowdhury1/guardlang"
+
+[project.scripts]
+guard = "guardlang.cli:main"
+
+[tool.setuptools]
+packages = ["guardlang"]
