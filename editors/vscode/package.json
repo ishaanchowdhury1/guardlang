@@ -1,0 +1,33 @@
+{
+  "name": "guardlang",
+  "displayName": "GuardLang",
+  "description": "Syntax highlighting for GuardLang (.guard) chatbot guardrail policies",
+  "version": "0.1.0",
+  "publisher": "ishaanchowdhury1",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ishaanchowdhury1/guardlang"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "guardlang",
+        "aliases": ["GuardLang", "guard"],
+        "extensions": [".guard"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "guardlang",
+        "scopeName": "source.guardlang",
+        "path": "./syntaxes/guardlang.tmLanguage.json"
+      }
+    ]
+  }
+}
