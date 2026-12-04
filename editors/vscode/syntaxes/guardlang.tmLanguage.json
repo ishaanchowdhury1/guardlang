@@ -1,0 +1,74 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "GuardLang",
+  "scopeName": "source.guardlang",
+  "fileTypes": ["guard"],
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#regex" },
+    { "include": "#block-keyword" },
+    { "include": "#action-keyword" },
+    { "include": "#logic" },
+    { "include": "#result" },
+    { "include": "#detector" },
+    { "include": "#number" },
+    { "include": "#operator" },
+    { "include": "#topic-name" }
+  ],
+  "repository": {
+    "comment": {
+      "match": "#.*$",
+      "name": "comment.line.number-sign.guardlang"
+    },
+    "string": {
+      "begin": "\"",
+      "end": "\"",
+      "name": "string.quoted.double.guardlang",
+      "patterns": [
+        { "match": "\\\\.", "name": "constant.character.escape.guardlang" }
+      ]
+    },
+    "regex": {
+      "match": "(/)((?:\\\\/|[^/\\n])+)(/)([ims]*)",
+      "captures": {
+        "1": { "name": "punctuation.definition.string.begin.guardlang" },
+        "2": { "name": "string.regexp.guardlang" },
+        "3": { "name": "punctuation.definition.string.end.guardlang" },
+        "4": { "name": "keyword.other.flag.guardlang" }
+      }
+    },
+    "block-keyword": {
+      "match": "\\b(guard|topic|topics|on|input|output|test)\\b",
+      "name": "keyword.control.guardlang"
+    },
+    "action-keyword": {
+      "match": "\\b(deny|when|say|redact|allow|otherwise)\\b",
+      "name": "keyword.other.guardlang"
+    },
+    "logic": {
+      "match": "\\b(and|or|not)\\b",
+      "name": "keyword.operator.logical.guardlang"
+    },
+    "result": {
+      "match": "\\b(allowed|denied)\\b",
+      "name": "constant.language.guardlang"
+    },
+    "detector": {
+      "match": "\\b(injection|email|phone|card|aadhaar|pan|url|length|contains|matches|mentions)\\b",
+      "name": "support.function.guardlang"
+    },
+    "number": {
+      "match": "\\b\\d[\\d_]*\\b",
+      "name": "constant.numeric.guardlang"
+    },
+    "operator": {
+      "match": "=>|>=|<=|==|!=|>|<|=",
+      "name": "keyword.operator.guardlang"
+    },
+    "topic-name": {
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b",
+      "name": "variable.other.topic.guardlang"
+    }
+  }
+}
