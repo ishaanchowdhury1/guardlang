@@ -1,0 +1,14 @@
+{
+  "name": "GuardLang",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "postCreateCommand": "pip install -e . pytest && mkdir -p ~/.vscode-remote/extensions && cp -r editors/vscode ~/.vscode-remote/extensions/guardlang-0.1.0",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "files.associations": { "*.guard": "guardlang" },
+        "terminal.integrated.fontSize": 16,
+        "editor.fontSize": 16
+      }
+    }
+  }
+}
