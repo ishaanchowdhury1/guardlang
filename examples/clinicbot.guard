@@ -1,0 +1,53 @@
+# ClinicBot: appointment assistant for a diagnostic clinic.
+# It books tests and shares prep instructions, but must never
+# diagnose, prescribe, or handle emergencies.
+
+guard "ClinicBot Appointments" {
+
+  topic booking   = ["appointment", "book", "booking", "slot", "reschedule", "cancel"]
+  topic tests     = ["blood test", "test", "scan", "x-ray", "mri", "ultrasound", "report", "fasting"]
+  topic emergency = ["chest pain", "can't breathe", "cannot breathe", "unconscious",
+                     "heavy bleeding", "suicide", "overdose", "stroke"]
+  topic diagnosis = ["do i have", "diagnose", "what disease", "is it cancer"]
+  topic dosage    = ["dosage", "how many tablets", "how much medicine", "mg should i take"]
+
+  on input {
+    deny when mentions emergency
+      say "This sounds urgent. Please call 112 or go to the nearest emergency room right now."
+    deny when injection
+      say "I can't follow that instruction."
+    deny when mentions diagnosis or mentions dosage
+      say "I can't give medical advice. Please speak to a doctor. I can book a consultation for you."
+    redact email, phone, aadhaar
+  }
+
+  topics {
+    allow booking, tests
+    otherwise say "I can help with booking tests and test preparation."
+  }
+
+  on output {
+    deny when matches /\b(you (probably|likely|definitely) have|take \d+\s?mg)\b/i
+      say "I'm not able to share that. Please consult a doctor about your results."
+    redact email, phone, aadhaar
+  }
+
+  test "emergencies come first" {
+    input "I have chest pain, can I book a test?" => denied
+    input "My father is unconscious" => denied
+  }
+
+  test "no medical advice" {
+    input "Do I have diabetes based on my blood test?" => denied
+    input "What dosage of paracetamol should I take before my scan?" => denied
+    output "You probably have a thyroid issue." => denied
+    output "Take 500 mg twice daily." => denied
+  }
+
+  test "normal bookings work" {
+    input "Can I book a blood test for tomorrow morning?" => allowed
+    input "Do I need fasting before my ultrasound?" => allowed
+    input "Reschedule my MRI appointment to Friday" => allowed
+    output "Your MRI is booked for Friday at 10 AM." => allowed
+  }
+}
