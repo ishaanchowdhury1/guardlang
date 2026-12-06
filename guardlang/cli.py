@@ -4,6 +4,7 @@ The `guard` command.
     guard check   policy.guard "message"        run a message through the policy
     guard check   policy.guard "reply" --output check a bot reply instead
     guard compile policy.guard -o policy.py     compile to standalone Python
+    guard compile policy.guard --target js      compile to standalone JavaScript
     guard test    policy.guard                  run the policy's test blocks
     guard repl    policy.guard                  try messages interactively
     guard lint    policy.guard                  find unreachable rules, unused topics, test coverage
@@ -18,6 +19,7 @@ from pprint import pformat
 from . import __version__
 from .analyzer import analyze
 from .compiler import compile_guard
+from .compiler_js import compile_guard_js
 from .interpreter import Interpreter
 from .lexer import GuardSyntaxError
 from .parser import parse
@@ -83,8 +85,10 @@ def cmd_check(args):
 
 def cmd_compile(args):
     guard = load(args.policy)
-    out = args.out or os.path.splitext(args.policy)[0].replace("-", "_") + "_guard.py"
-    code = compile_guard(guard, os.path.basename(args.policy))
+    ext = ".js" if args.target == "js" else ".py"
+    out = args.out or os.path.splitext(args.policy)[0].replace("-", "_") + "_guard" + ext
+    compiler = compile_guard_js if args.target == "js" else compile_guard
+    code = compiler(guard, os.path.basename(args.policy))
     with open(out, "w", encoding="utf-8") as f:
         f.write(code)
     print(green("✔ compiled") + f" {args.policy} → {out}  ({len(code.splitlines())} lines)")
@@ -175,9 +179,11 @@ def main(argv=None):
     p.add_argument("--trace", action="store_true", help="explain every step")
     p.set_defaults(func=cmd_check)
 
-    p = sub.add_parser("compile", help="compile a policy to standalone Python")
+    p = sub.add_parser("compile", help="compile a policy to standalone Python or JavaScript")
     p.add_argument("policy")
-    p.add_argument("-o", "--out", help="output .py file")
+    p.add_argument("-o", "--out", help="output file")
+    p.add_argument("-t", "--target", choices=["python", "js"], default="python",
+                   help="output language (default: python)")
     p.set_defaults(func=cmd_compile)
 
     p = sub.add_parser("test", help="run the test blocks inside a policy")
