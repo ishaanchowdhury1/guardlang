@@ -3,13 +3,19 @@
 [![tests](https://github.com/ishaanchowdhury1/guardlang/actions/workflows/tests.yml/badge.svg)](https://github.com/ishaanchowdhury1/guardlang/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/python-3.8%2B-blue)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
+![Targets](https://img.shields.io/badge/compiles%20to-Python%20%7C%20JavaScript-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 **A domain-specific language for writing AI chatbot guardrails.**
 
+### ▶️ [Try it in your browser: GuardLang Playground](https://ishaanchowdhury1.github.io/guardlang/playground/)
+No install. Edit a policy, chat with it, run its tests, lint it, and see the compiled Python and JavaScript, all live.
+
+---
+
 Every company that puts an LLM chatbot in front of customers writes the same safety code again and again: block prompt injection, hide personal data, keep the bot on topic and stop it from leaking internal information. Today that logic is scattered across Python `if` statements, regex lists and prompt text, so it is hard to read, review or test.
 
-GuardLang moves all of it into **one small, readable policy file** that product, legal and engineering teams can all understand, and then **runs it** (interpreter) or **compiles it to plain Python** (compiler).
+GuardLang moves all of it into **one small, readable policy file** that product, legal and engineering teams can all understand. Then you can **run it** (interpreter), **check it** (static analyzer) or **compile it** to plain Python or JavaScript with zero dependencies.
 
 ```guard
 guard "ShopBot Support" {
@@ -39,6 +45,19 @@ guard "ShopBot Support" {
 }
 ```
 
+## What's inside
+
+| | Feature | Command |
+|---|---|---|
+| ▶️ | **Interpreter** with a step-by-step decision trace | `guard check`, `guard repl` |
+| ✅ | **Built-in test blocks** that live inside the policy | `guard test` |
+| 🔍 | **Static analyzer**: unreachable rules, unused topics, shared keywords, **rule coverage** | `guard lint` |
+| ⚙️ | **Compiler to Python**: one standalone file, zero dependencies | `guard compile` |
+| 🌐 | **Compiler to JavaScript**: runs in Node.js and the browser | `guard compile --target js` |
+| 💡 | **Friendly errors** with line, column and "Did you mean?" hints | automatic |
+| 🎨 | **VS Code syntax highlighting** for `.guard` files | [`editors/vscode`](editors/vscode) |
+| 🧪 | **Browser playground** running the real engine via WebAssembly | [open it](https://ishaanchowdhury1.github.io/guardlang/playground/) |
+
 ## Quick start
 
 ```bash
@@ -55,8 +74,12 @@ guard repl examples/shopbot.guard
 # Run the policy's own test blocks
 guard test examples/shopbot.guard
 
-# Compile to a standalone Python file (zero dependencies)
-guard compile examples/shopbot.guard -o shopbot_guard.py
+# Find bugs and untested rules
+guard lint examples/shopbot.guard
+
+# Compile to standalone Python or JavaScript
+guard compile examples/shopbot.guard
+guard compile examples/shopbot.guard --target js
 ```
 
 Example output:
@@ -72,11 +95,26 @@ $ guard check examples/shopbot.guard "Where is my order? mail me at a@b.com" --t
     • line 16: redacted email
     • line 19: on topic (orders)
     • ALLOWED
+
+$ guard lint examples/shopbot.guard
+examples/shopbot.guard
+  line 13   info     deny rule is never exercised by a test
+  line 16   info     redact rule is never exercised by a test
+  line 27   info     redact rule is never exercised by a test
+
+Rule coverage: 4/7 rules exercised by tests (57%)
+✔ no errors
+```
+
+The analyzer also catches real policy bugs, such as a rule that can never run:
+
+```
+line 8   error    unreachable rule: line 6 has the same condition and always fires first
 ```
 
 ## Use it in your chatbot
 
-**Option 1: interpreter** (load the `.guard` file at runtime)
+**Python: interpreter** (load the `.guard` file at runtime)
 
 ```python
 from guardlang.parser import parse
@@ -95,25 +133,35 @@ def chat(user_message):
     return out.text if out.allowed else out.reply
 ```
 
-**Option 2: compiler** (no GuardLang needed in production)
+**Python: compiled** (no GuardLang needed in production)
 
 ```python
-from shopbot_guard import check_input, check_output   # file made by `guard compile`
+from shopbot_guard import check_input, check_output   # made by `guard compile`
 
 result = check_input(user_message)
 if not result["allowed"]:
     send(result["reply"])
 ```
 
+**JavaScript: compiled** (Node.js or browser)
+
+```js
+const { checkInput, checkOutput } = require("./shopbot_guard.js");   // made by `guard compile --target js`
+
+const result = checkInput(userMessage);
+if (!result.allowed) reply(result.reply);
+```
+
 ## Why a DSL?
 
-| Plain Python guardrails | GuardLang |
+| Plain code guardrails | GuardLang |
 |---|---|
 | Rules spread across many files | One `.guard` file per bot |
 | Only developers can read them | Reads like plain English |
 | Tests live somewhere else | `test` blocks sit next to the rules |
+| Dead or duplicate rules go unnoticed | `guard lint` finds them, with rule coverage |
 | Hard to audit why a message was blocked | Every decision traces back to a line number |
-| Tied to one framework | Compiles to plain Python with zero dependencies |
+| Rewritten for every language | One policy compiles to Python **and** JavaScript |
 
 ## Language at a glance
 
@@ -141,21 +189,28 @@ if not result["allowed"]:
 ## How it works
 
 ```
-.guard file → Lexer → Parser → AST ─┬─→ Interpreter  → allow / deny / redact + trace
-                                    └─→ Compiler     → standalone Python file
+                                    ┌─→ Interpreter     → allow / deny / redact + trace
+.guard file → Lexer → Parser → AST ─┼─→ Analyzer        → unreachable rules, coverage
+                                    ├─→ Python compiler → standalone .py
+                                    └─→ JS compiler     → standalone .js
 ```
 
 | File | Job |
 |---|---|
 | `guardlang/lexer.py` | Text → tokens, with line/column error messages |
 | `guardlang/parser.py` | Recursive-descent parser → AST, plus checks with "Did you mean?" hints |
-| `guardlang/ast_nodes.py` | AST node classes shared by interpreter and compiler |
+| `guardlang/ast_nodes.py` | AST node classes shared by every backend |
 | `guardlang/detectors.py` | Built-in injection, PII (with Luhn card check), topic and regex detectors |
 | `guardlang/interpreter.py` | Runs a policy and records a decision trace |
+| `guardlang/analyzer.py` | Static analysis: unreachable rules, unused topics, rule coverage |
 | `guardlang/compiler.py` | Emits standalone Python with `# file.guard:line` comments |
+| `guardlang/compiler_js.py` | Emits standalone JavaScript for Node.js and browsers |
 | `guardlang/cli.py` | The `guard` command |
+| `playground/index.html` | Browser playground (runs the real engine via Pyodide) |
 
-The test suite checks that **compiled code gives exactly the same results as the interpreter** on every example.
+## Testing
+
+The test suite runs on every push (Python 3.9 and 3.12) and proves that **all three backends agree**: the interpreter, the compiled Python and the compiled JavaScript (run in Node.js) give identical results on every example, including PII redaction.
 
 ```bash
 pip install pytest && pytest
@@ -163,10 +218,10 @@ pip install pytest && pytest
 
 ## Roadmap
 
-- VS Code syntax highlighting for `.guard` files
 - `include` to share rules between policies
 - Optional LLM-based detectors (`deny when toxic`)
-- More compile targets (JavaScript for Node.js bots)
+- Rate limits per user (`deny when messages > 20 per minute`)
+- Publish the VS Code extension to the Marketplace
 
 ## License
 
