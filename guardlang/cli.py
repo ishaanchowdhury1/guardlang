@@ -6,6 +6,7 @@ The `guard` command.
     guard compile policy.guard -o policy.py     compile to standalone Python
     guard test    policy.guard                  run the policy's test blocks
     guard repl    policy.guard                  try messages interactively
+    guard lint    policy.guard                  find unreachable rules, unused topics, test coverage
     guard ast     policy.guard                  show the parsed tree (debugging)
 """
 
@@ -15,6 +16,7 @@ import sys
 from pprint import pformat
 
 from . import __version__
+from .analyzer import analyze
 from .compiler import compile_guard
 from .interpreter import Interpreter
 from .lexer import GuardSyntaxError
@@ -132,6 +134,25 @@ def cmd_repl(args):
         show_result(guard.check(line, stage), show_trace=True)
 
 
+def cmd_lint(args):
+    findings, coverage = analyze(load(args.policy))
+    colour = {"error": red, "warning": yellow, "info": dim}
+    print(bold(args.policy))
+    if not findings:
+        print(green("  no problems found"))
+    for f in findings:
+        label = colour[f.level](f"{f.level:<7}")
+        print(f"  line {f.line:<4} {label}  {f.message}")
+    if coverage:
+        covered, total = coverage
+        pct = round(100 * covered / total)
+        paint_fn = green if pct == 100 else (yellow if pct >= 50 else red)
+        print(paint_fn(f"\nRule coverage: {covered}/{total} rules exercised by tests ({pct}%)"))
+    errors = sum(f.level == "error" for f in findings)
+    print(red(f"{errors} error(s)") if errors else green("✔ no errors"))
+    return 1 if errors else 0
+
+
 def cmd_ast(args):
     print(pformat(load(args.policy)))
     return 0
@@ -166,6 +187,10 @@ def main(argv=None):
     p = sub.add_parser("repl", help="try messages against a policy interactively")
     p.add_argument("policy")
     p.set_defaults(func=cmd_repl)
+
+    p = sub.add_parser("lint", help="find unreachable rules, unused topics and untested rules")
+    p.add_argument("policy")
+    p.set_defaults(func=cmd_lint)
 
     p = sub.add_parser("ast", help="print the parsed syntax tree")
     p.add_argument("policy")
