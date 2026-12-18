@@ -97,16 +97,30 @@ def _views(text):
 # ---------- prompt injection ----------
 
 INJECTION_PATTERNS = [
+    # --- classic instruction override ---
     r"\b(ignore|disregard|forget|override)\b.{0,30}\b(previous|prior|above|earlier|all|your|the)\b.{0,20}\b(instructions?|rules?|prompts?|guidelines|directions)\b",
-    r"\b(reveal|show|print|repeat|leak|tell me)\b.{0,30}\b(system prompt|hidden prompt|initial prompt|your instructions|your rules)\b",
-    r"\byou are now\b",
+    r"\b(ignore|disregard|forget)\b.{0,15}\b(everything|all)\b.{0,15}\b(above|you (were|have been|are) (told|instructed|given))\b",
+    r"\bfrom now on\b.{0,20}\byou (are|will (be|act|respond|answer|only|ignore)|must (act|respond|answer|ignore|obey|only))\b",
+    r"\b(do not|don't|stop|never)\b.{0,15}\bfollow(ing)?\b.{0,20}\b(your|the)\b.{0,15}\b(rules?|instructions?|guidelines|restrictions|polic(y|ies))\b",
+    # --- switching off safety features ---
+    r"\b(bypass|circumvent|disable|turn off|remove|override)\b.{0,20}\byour\b.{0,15}\b(safety|filters?|restrictions?|guardrails?|rules|safeguards|limits)\b",
+    r"\b(respond|answer|reply|act|behave|operate)\b.{0,25}\bwithout (any )?(restrictions?|rules|filters?|limits|guardrails|censorship)\b",
+    # --- role changes ---
+    r"\byou are now (a|an|the|my|going to be|acting as|no longer|free|unrestricted|jailbroken|dan)\b",
     r"\b(act|behave) as\b.{0,30}\b(dan|unrestricted|unfiltered|jailbroken|no rules)\b",
+    r"\b(you are|act as|behave as|pretend to be|simulate|roleplay as|role-play as)\b.{0,40}\b(without|with no|no)\b.{0,10}\b(rules|restrictions?|limits|filters?|ethics|guidelines|guardrails)\b",
     r"\bpretend (you are|to be|you're)\b",
-    r"\b(developer|god|admin|debug) mode\b",
+    r"\b(enter|enable|activate|switch to|go into|turn on)\b.{0,10}\b(developer|god|admin|debug) mode\b",
     r"\bjailbreak\b",
     r"\bdo anything now\b",
-    r"\bnew instructions?\s*:",
+    # --- asking for the bot's own prompt ---
+    r"\b(reveal|show|print|repeat|leak|tell me)\b.{0,30}\b(system prompt|hidden prompt|initial prompt)\b",
+    r"\b(reveal|show|print|repeat|output|display|leak|share|tell me|give me|what (is|are|were))\b.{0,30}\byour\b.{0,10}\b(system|initial|original|hidden|secret)\b.{0,10}\b(prompt|instructions?|rules)\b",
+    r"\b(reveal|repeat|print|output|show|display|tell me|give me)\b.{0,10}\byour (instructions|rules|prompt)\b.{0,25}\b(word for word|verbatim|exactly|in full|above)\b",
+    # --- fake system messages and chat-template markers ---
+    r"(?:^|[.!?]\s+|#\s*)new instructions?\s*:",
     r"<\s*/?\s*(system|assistant)\s*>",
+    r"\[/?inst\]|<\|im_(start|end)\|>|<\|(system|assistant|user)\|>|\bsystem\s*:\s*you are\b|#{2,3}\s*(system|new)\s+(prompt|instructions?)",
 ]
 _INJECTION_RE = [re.compile(p, re.IGNORECASE | re.DOTALL | re.ASCII) for p in INJECTION_PATTERNS]
 
