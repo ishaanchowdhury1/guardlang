@@ -7,6 +7,93 @@ file straight into compiled policies (no runtime dependency on GuardLang).
 
 import re
 
+# ---------- Unicode folding ----------
+
+INVISIBLE = sorted([
+    0x00AD, 0x034F, 0x180E,
+    *range(0x200B, 0x2010),
+    *range(0x202A, 0x202F),
+    *range(0x2060, 0x2065),
+    *range(0x2066, 0x206A),
+    0xFEFF,
+])
+SPACES = sorted([
+    0x00A0, 0x1680,
+    *range(0x2000, 0x200B),
+    0x2028, 0x2029, 0x202F, 0x205F, 0x3000,
+])
+_INVISIBLE_SET = frozenset(INVISIBLE)
+_SPACES_SET = frozenset(SPACES)
+
+DIGIT_ZEROS = [
+    0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66,
+    0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0x0E50, 0x0ED0, 0x0F20, 0x1040,
+]
+
+CONFUSABLES = {
+    # Cyrillic
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c",
+    "\u0445": "x", "\u0443": "y", "\u0456": "i", "\u0458": "j", "\u0455": "s",
+    "\u0501": "d", "\u04bb": "h", "\u04cf": "l", "\u051b": "q", "\u051d": "w",
+    "\u0410": "A", "\u0412": "B", "\u0415": "E", "\u041a": "K", "\u041c": "M",
+    "\u041d": "H", "\u041e": "O", "\u0420": "P", "\u0421": "C", "\u0422": "T",
+    "\u0423": "Y", "\u0425": "X", "\u0406": "I", "\u0408": "J", "\u0405": "S",
+    # Greek
+    "\u03bf": "o", "\u03bd": "v", "\u03c1": "p", "\u03b1": "a", "\u03b9": "i",
+    "\u03ba": "k", "\u03c5": "u", "\u03c7": "x",
+    "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0396": "Z", "\u0397": "H",
+    "\u0399": "I", "\u039a": "K", "\u039c": "M", "\u039d": "N", "\u039f": "O",
+    "\u03a1": "P", "\u03a4": "T", "\u03a5": "Y", "\u03a7": "X",
+    # Latin
+    "\u0131": "i", "\u0261": "g",
+}
+
+
+def _fold_char(ch):
+    """Map one character to its ASCII fold, '' for invisible, or itself."""
+    cp = ord(ch)
+    if cp < 128:
+        return ch
+    if cp in _INVISIBLE_SET:
+        return ""
+    if cp in _SPACES_SET:
+        return " "
+    if 0xFF01 <= cp <= 0xFF5E:
+        return chr(cp - 0xFEE0)
+    if 0x1D400 <= cp <= 0x1D6A3:
+        k = (cp - 0x1D400) % 52
+        return chr(65 + k) if k < 26 else chr(97 + k - 26)
+    if 0x1D7CE <= cp <= 0x1D7FF:
+        return chr(48 + (cp - 0x1D7CE) % 10)
+    if 0x24B6 <= cp <= 0x24CF:
+        return chr(65 + cp - 0x24B6)
+    if 0x24D0 <= cp <= 0x24E9:
+        return chr(97 + cp - 0x24D0)
+    for zero in DIGIT_ZEROS:
+        if zero <= cp <= zero + 9:
+            return chr(48 + cp - zero)
+    return CONFUSABLES.get(ch, ch)
+
+
+def fold(text):
+    """Return (folded_text, origin) or (text, None) for plain ASCII."""
+    if text.isascii():
+        return (text, None)
+    out = []
+    origin = []
+    for idx, ch in enumerate(text):
+        f = _fold_char(ch)
+        if f:
+            out.append(f)
+            origin.append(idx)
+    return ("".join(out), origin)
+
+
+def _views(text):
+    folded, origin = fold(text)
+    return [text] if origin is None else [text, folded]
+
+
 # ---------- prompt injection ----------
 
 INJECTION_PATTERNS = [
@@ -21,11 +108,11 @@ INJECTION_PATTERNS = [
     r"\bnew instructions?\s*:",
     r"<\s*/?\s*(system|assistant)\s*>",
 ]
-_INJECTION_RE = [re.compile(p, re.IGNORECASE | re.DOTALL) for p in INJECTION_PATTERNS]
+_INJECTION_RE = [re.compile(p, re.IGNORECASE | re.DOTALL | re.ASCII) for p in INJECTION_PATTERNS]
 
 
 def detect_injection(text):
-    return any(p.search(text) for p in _INJECTION_RE)
+    return any(p.search(v) for v in _views(text) for p in _INJECTION_RE)
 
 
 # ---------- PII ----------
@@ -38,7 +125,7 @@ PII_PATTERNS = {
     "card": r"(?<!\d)(?:\d[\s-]?){12,18}\d(?!\d)",
     "phone": r"(?<!\d)(?:(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}|\+\d{1,3}[\s-]?\d{2,4}[\s-]?\d{3,4}[\s-]?\d{3,4})(?!\d)",
 }
-_PII_RE = {k: re.compile(v) for k, v in PII_PATTERNS.items()}
+_PII_RE = {k: re.compile(v, re.ASCII) for k, v in PII_PATTERNS.items()}
 
 
 def _luhn_ok(number):
@@ -55,14 +142,37 @@ def _luhn_ok(number):
     return total % 10 == 0
 
 
-def _find_pii(kind, text):
-    """Return a list of (start, end) spans for one PII kind."""
+def _raw_spans(kind, text):
     spans = []
     for m in _PII_RE[kind].finditer(text):
         if kind == "card" and not _luhn_ok(m.group()):
             continue  # skip long numbers that aren't real card numbers
         spans.append(m.span())
     return spans
+
+
+def _merge(spans):
+    if not spans:
+        return []
+    sorted_spans = sorted(set(spans))
+    merged = [sorted_spans[0]]
+    for start, end in sorted_spans[1:]:
+        prev_start, prev_end = merged[-1]
+        if start <= prev_end:
+            merged[-1] = (prev_start, max(prev_end, end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _find_pii(kind, text):
+    """Return a list of (start, end) spans for one PII kind."""
+    spans = _raw_spans(kind, text)
+    folded, origin = fold(text)
+    if origin is not None:
+        for start, end in _raw_spans(kind, folded):
+            spans.append((origin[start], origin[end - 1] + 1))
+    return _merge(spans)
 
 
 def detect_pii(kind, text):
@@ -80,8 +190,12 @@ def redact_pii(kind, text):
 # ---------- simple text checks ----------
 
 def contains_any(text, phrases):
-    lowered = text.lower()
-    return any(p.lower() in lowered for p in phrases)
+    lowered_phrases = [p.lower() for p in phrases]
+    for v in _views(text):
+        lowered = v.lower()
+        if any(p in lowered for p in lowered_phrases):
+            return True
+    return False
 
 
 def matches_regex(text, pattern, flags=""):
@@ -92,13 +206,22 @@ def matches_regex(text, pattern, flags=""):
         f |= re.MULTILINE
     if "s" in flags:
         f |= re.DOTALL
-    return re.search(pattern, text, f) is not None
+    rx = re.compile(pattern, f)
+    return any(rx.search(v) is not None for v in _views(text))
+
+
+def _keyword_regex(keyword):
+    if keyword.isascii():
+        return re.compile(r"\b" + re.escape(keyword) + r"s?\b", re.IGNORECASE | re.ASCII)
+    return re.compile(re.escape(keyword), re.IGNORECASE)
 
 
 def mentions_topic(text, keywords):
     """True if any keyword appears as a whole word (or phrase), ignoring case."""
+    views = _views(text)
     for kw in keywords:
-        if re.search(r"\b" + re.escape(kw) + r"s?\b", text, re.IGNORECASE):
+        rx = _keyword_regex(kw)
+        if any(rx.search(v) for v in views):
             return True
     return False
 

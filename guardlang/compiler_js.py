@@ -19,7 +19,9 @@ from .ast_nodes import (
     And, Contains, DenyRule, Detector, LengthCheck, Matches, Mentions, Not, Or,
     RedactRule,
 )
-from .detectors import INJECTION_PATTERNS, PII_PATTERNS
+from .detectors import (
+    CONFUSABLES, DIGIT_ZEROS, INJECTION_PATTERNS, INVISIBLE, PII_PATTERNS, SPACES,
+)
 
 DEFAULT_OFF_TOPIC = "Sorry, I can't help with that topic."
 
@@ -34,6 +36,54 @@ def js(value):
 RUNTIME = r"""
 const INJECTION = __INJECTION__.map((p) => new RegExp(p, "is"));
 const PII = __PII__;
+const INVISIBLE = new Set(__INVISIBLE__);
+const SPACES = new Set(__SPACES__);
+const DIGIT_ZEROS = __DIGIT_ZEROS__;
+const CONFUSABLES = __CONFUSABLES__;
+
+function foldChar(ch) {
+  const cp = ch.codePointAt(0);
+  if (cp < 128) return ch;
+  if (INVISIBLE.has(cp)) return "";
+  if (SPACES.has(cp)) return " ";
+  if (cp >= 0xFF01 && cp <= 0xFF5E) return String.fromCharCode(cp - 0xFEE0);
+  if (cp >= 0x1D400 && cp <= 0x1D6A3) {
+    const k = (cp - 0x1D400) % 52;
+    return String.fromCharCode(k < 26 ? 65 + k : 97 + k - 26);
+  }
+  if (cp >= 0x1D7CE && cp <= 0x1D7FF) return String.fromCharCode(48 + (cp - 0x1D7CE) % 10);
+  if (cp >= 0x24B6 && cp <= 0x24CF) return String.fromCharCode(65 + cp - 0x24B6);
+  if (cp >= 0x24D0 && cp <= 0x24E9) return String.fromCharCode(97 + cp - 0x24D0);
+  for (const zero of DIGIT_ZEROS) {
+    if (cp >= zero && cp <= zero + 9) return String.fromCharCode(48 + cp - zero);
+  }
+  return CONFUSABLES[ch] || ch;
+}
+
+function fold(text) {
+  if (/^[\x00-\x7f]*$/.test(text)) return null;
+  let out = "";
+  const origin = [];
+  const ends = [];
+  let idx = 0;
+  for (const ch of text) {
+    const f = foldChar(ch);
+    if (f) {
+      out += f;
+      for (let i = 0; i < f.length; i++) {
+        origin.push(idx);
+        ends.push(idx + ch.length);
+      }
+    }
+    idx += ch.length;
+  }
+  return { folded: out, origin, ends };
+}
+
+function views(text) {
+  const res = fold(text);
+  return res === null ? [text] : [text, res.folded];
+}
 
 function luhnOk(number) {
   const digits = number.replace(/\D/g, "").split("").map(Number);
@@ -46,13 +96,40 @@ function luhnOk(number) {
   return total % 10 === 0;
 }
 
-function findPii(kind, text) {
+function rawSpans(kind, text) {
   const spans = [];
   for (const m of text.matchAll(new RegExp(PII[kind], "g"))) {
     if (kind === "card" && !luhnOk(m[0])) continue;
     spans.push([m.index, m.index + m[0].length]);
   }
   return spans;
+}
+
+function mergeSpans(spans) {
+  if (spans.length === 0) return [];
+  const sorted = spans.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const merged = [[sorted[0][0], sorted[0][1]]];
+  for (let i = 1; i < sorted.length; i++) {
+    const [start, end] = sorted[i];
+    const prev = merged[merged.length - 1];
+    if (start <= prev[1]) {
+      if (end > prev[1]) prev[1] = end;
+    } else {
+      merged.push([start, end]);
+    }
+  }
+  return merged;
+}
+
+function findPii(kind, text) {
+  const spans = rawSpans(kind, text);
+  const res = fold(text);
+  if (res !== null) {
+    for (const [start, end] of rawSpans(kind, res.folded)) {
+      spans.push([res.origin[start], res.ends[end - 1]]);
+    }
+  }
+  return mergeSpans(spans);
 }
 
 function detectPii(kind, text) { return findPii(kind, text).length > 0; }
@@ -66,23 +143,40 @@ function redactPii(kind, text) {
 }
 
 function runDetector(name, text) {
-  if (name === "injection") return INJECTION.some((r) => r.test(text));
+  if (name === "injection") {
+    return views(text).some((v) => INJECTION.some((r) => r.test(v)));
+  }
   return detectPii(name, text);
 }
 
 function containsAny(text, phrases) {
-  const lowered = text.toLowerCase();
-  return phrases.some((p) => lowered.includes(p.toLowerCase()));
+  const loweredPhrases = phrases.map((p) => p.toLowerCase());
+  return views(text).some((v) => {
+    const lowered = v.toLowerCase();
+    return loweredPhrases.some((p) => lowered.includes(p));
+  });
 }
 
 function matchesRegex(text, pattern, flags) {
-  return new RegExp(pattern, flags).test(text);
+  return views(text).some((v) => new RegExp(pattern, flags).test(v));
 }
 
 function escapeRegExp(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 
+function keywordRegex(kw) {
+  const escaped = escapeRegExp(kw);
+  if (/^[\x00-\x7f]*$/.test(kw)) {
+    return new RegExp("\\b" + escaped + "s?\\b", "i");
+  }
+  return new RegExp(escaped, "i");
+}
+
 function mentionsTopic(text, keywords) {
-  return keywords.some((kw) => new RegExp("\\b" + escapeRegExp(kw) + "s?\\b", "i").test(text));
+  const v = views(text);
+  return keywords.some((kw) => {
+    const re = keywordRegex(kw);
+    return v.some((s) => re.test(s));
+  });
 }
 """.strip()
 
@@ -103,7 +197,7 @@ class JSCompiler:
             return f"runDetector({js(cond.name)}, text)"
         if isinstance(cond, LengthCheck):
             op = {"==": "===", "!=": "!=="}.get(cond.op, cond.op)
-            return f"text.length {op} {cond.value}"
+            return f"[...text].length {op} {cond.value}"
         if isinstance(cond, Contains):
             return f"containsAny(text, {js(cond.phrases)})"
         if isinstance(cond, Matches):
@@ -167,7 +261,15 @@ class JSCompiler:
         self.emit()
         self.emit("// ===== GuardLang runtime (built-in detectors) =====")
         self.emit()
-        runtime = RUNTIME.replace("__INJECTION__", js(INJECTION_PATTERNS)).replace("__PII__", js(PII_PATTERNS))
+        runtime = (
+            RUNTIME
+            .replace("__INJECTION__", js(INJECTION_PATTERNS))
+            .replace("__PII__", js(PII_PATTERNS))
+            .replace("__INVISIBLE__", js(INVISIBLE))
+            .replace("__SPACES__", js(SPACES))
+            .replace("__DIGIT_ZEROS__", js(DIGIT_ZEROS))
+            .replace("__CONFUSABLES__", js(CONFUSABLES))
+        )
         self.lines.append(runtime)
         self.emit()
         self.emit("// ===== Compiled policy =====")
